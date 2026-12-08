@@ -1,10 +1,17 @@
 from rest_framework.permissions import BasePermission
 
-class IsSameTenant(BasePermission):
-    def has_permission(self, request, view):
-        return request.user and request.user.is_authenticated
+from users.permissions import READ_ROLES
 
-    def has_object_permission(self, request, view, obj):
-        if request.user.is_superuser:
-            return True
-        return obj.tenant == request.user.tenant
+
+class SecurityEventAccess(BasePermission):
+    def has_permission(self, request, view):
+        if view.action == "create":
+            return request.tenant is not None
+
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and user.tenant_id is not None
+            and user.role in READ_ROLES
+        )

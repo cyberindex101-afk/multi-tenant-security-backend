@@ -1,26 +1,36 @@
-from rest_framework.viewsets import ModelViewSet
+from rest_framework import mixins, viewsets
+
+from tenants.utils import get_ingest_tenant, get_user_tenant
+from users.permissions import PAYLOAD_ROLES
+
 from .models import SecurityEvent
-from .serializers import SecurityEventSerializer
-from rest_framework.permissions import AllowAny
-from tenants.utils import get_request_tenant
+from .permissions import SecurityEventAccess
+from .serializers import SecurityEventSerializer, SecurityEventSummarySerializer
+from .throttles import TenantIngestThrottle
 
 
-
-
-class SecurityEventViewSet(ModelViewSet):
+class SecurityEventViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
     serializer_class = SecurityEventSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [SecurityEventAccess]
+
+    def get_serializer_class(self):
+        user = self.request.user
+        if self.action != "create" and getattr(user, "role", None) not in PAYLOAD_ROLES:
+            return SecurityEventSummarySerializer
+        return SecurityEventSerializer
+
+    def get_throttles(self):
+        if self.action == "create":
+            return [TenantIngestThrottle()]
+        return super().get_throttles()
 
     def get_queryset(self):
-        tenant = get_request_tenant(self.request)
-        return SecurityEvent.objects.for_tenant(tenant)
-    
+        return SecurityEvent.objects.for_tenant(get_user_tenant(self.request))
 
     def perform_create(self, serializer):
-        serializer.save(tenant=self.request.tenant)
-
-
-
-
-
-    
+        serializer.save(tenant=get_ingest_tenant(self.request))
